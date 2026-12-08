@@ -14,7 +14,7 @@ Return page ── usePaymentResult ──► your /api/payments/status (your ow
 ## Install
 
 ```bash
-npm i github:Data-Age-Solutions/payments-js#v0.1.0
+npm i github:Data-Age-Solutions/payments-js#v0.1.1
 ```
 
 Pin an exact version tag. Release tags are protected and never move. Node 18.17 or newer; React 18 or 19.
@@ -64,7 +64,8 @@ export const { POST } = createCheckoutRoute<{ orderId: string }>({
   price: async ({ orderId }) => {
     const order = await db.orders.get(orderId);
     if (!order) throw new CheckoutRefusal("That order does not exist.");
-    return { amount: order.total, orderReference: order.id, description: `Order ${order.id}`, idempotencyKey: `create-${order.id}` };
+    // One key per attempt: the same key always returns the same checkout, even after it expired.
+    return { amount: order.total, orderReference: order.id, description: `Order ${order.id}`, idempotencyKey: `create-${order.id}-${order.attempt}` };
   },
   returnUrl: () => `${process.env.SITE_URL}/payment/return`,
   // Keep the checkout id on your order: the status route and reconciliation look orders up by it.
@@ -84,9 +85,14 @@ export const { POST } = createWebhookRoute({
     // Events can repeat and arrive out of order: ignore an event.id you have seen, treat paid as final,
     // and ignore checkout.expired once the order is paid.
     if (event.type === "checkout.paid") await db.orders.markPaid(event.checkout.orderReference, event.id);
+    // An expired checkout can't be paid: the next click needs a new key (a new attempt).
+    if (event.type === "checkout.expired") await db.orders.nextAttempt(event.checkout.orderReference, event.id);
   },
 });
 ```
+
+If a click comes before that webhook, the checkout route answers `409` (`checkout_expired`) and `PayButton` shows
+"This payment link has expired. Please try again."; it never sends the customer to a checkout that can't be paid.
 
 ```ts
 // app/api/payments/status/route.ts   (the return page asks this; it reads YOUR record, never the API)
@@ -119,6 +125,7 @@ export default function Return() {
   const { status } = usePaymentResult({ endpoint: "/api/payments/status" });
   if (status === "paid") return <p>Thank you, your payment was received.</p>;
   if (status === "open" || status === "loading") return <p>Confirming your payment…</p>;
+  if (status === "cancelled") return <p>You left the payment page, so nothing has been paid. You can try again from your order.</p>;
   if (status === "timeout") return <p>Still confirming. We will email you as soon as it is through.</p>;
   return <p>This payment was not completed. You can try again from your order.</p>;
 }

@@ -8,7 +8,7 @@ export const { POST } = createCheckoutRoute<{ orderId: string }>({
     const order = await db.get(String(orderId));
     if (!order) throw new CheckoutRefusal("That order does not exist.");
     if (order.paid) throw new CheckoutRefusal("That order is already paid.");
-    return { amount: order.total, orderReference: order.id, description: `Order ${order.id}`, idempotencyKey: `create-${order.id}` };
+    return { amount: order.total, orderReference: order.id, description: `Order ${order.id}`, idempotencyKey: `create-${order.id}-${order.attempt}` };
   },
   returnUrl: () => `${process.env.SITE_URL}/payment/return`,
   onCreated: async (checkout, { orderId }) => db.setCheckoutId(String(orderId), checkout.id),

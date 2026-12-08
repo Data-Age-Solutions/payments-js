@@ -8,6 +8,7 @@ import { verifyWebhook } from "../server/webhook.ts";
 import { CHECKOUT_ID_PATTERN, type Checkout, type WebhookEvent } from "../shared/types.ts";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
+const CANNOT_START = "The payment could not be started. Please try again.";
 
 /**
  * Throw this from `price` to refuse a checkout with a message the customer may see (for example "That order does not
@@ -56,21 +57,27 @@ export function createCheckoutRoute<Body = Record<string, unknown>>(options: Che
         // Only a deliberate refusal is shown; anything else may carry internal details (database errors and so on).
         if (err instanceof CheckoutRefusal) return json({ error: err.message }, 400);
         console.error("@data-age/payments: price() failed", err instanceof Error ? err.name : typeof err);
-        return json({ error: "The payment could not be started. Please try again." }, 500);
+        return json({ error: CANNOT_START }, 500);
       }
       let checkout: Checkout;
       try {
         checkout = await options.client.createCheckout({ ...priced, returnUrl: options.returnUrl(body, request) });
       } catch (err) {
-        if (err instanceof PaymentsApiError) return json({ error: err.code }, 502);
-        return json({ error: "payments_unavailable" }, 502);
+        // A sentence for the customer; the API's code stays separate (log or switch on it, never show it).
+        const code = err instanceof PaymentsApiError ? err.code : "payments_unavailable";
+        console.error("@data-age/payments: createCheckout failed", code);
+        return json({ error: CANNOT_START, code }, 502);
       }
+      // The same idempotency key returns the same checkout, even after it expired or was paid: never send the
+      // customer to one that can no longer be paid. Use a new key per attempt (see the README).
+      if (checkout.status === "expired") return json({ error: "This payment link has expired. Please try again.", code: "checkout_expired" }, 409);
+      if (checkout.status === "paid") return json({ error: "This order is already paid.", code: "already_paid" }, 409);
       if (options.onCreated) {
         try {
           await options.onCreated(checkout, body);
         } catch (err) {
           console.error("@data-age/payments: onCreated() failed", err instanceof Error ? err.name : typeof err);
-          return json({ error: "The payment could not be started. Please try again." }, 500);
+          return json({ error: CANNOT_START }, 500);
         }
       }
       return json({ checkoutUrl: checkout.checkoutUrl, checkoutId: checkout.id });

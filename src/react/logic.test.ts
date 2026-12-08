@@ -86,3 +86,17 @@ test("the built react entry handles no API key or webhook secret", () => {
     assert.doesNotMatch(text, /apiKey|webhookSecret|PAYMENTS_API_KEY|PAYMENTS_WEBHOOK_SECRET|\.\.\/server\/|\.\.\/next\//, file);
   }
 });
+
+// --- Final review fixes -------------------------------------------------------------------------------
+
+import { wasCancelled } from "./logic.ts";
+
+test("a return with &cancelled=1 (the hosted page's cancel link) is recognised; anything else is not", () => {
+  assert.equal(wasCancelled(`?checkout=${ID}&cancelled=1`), true);
+  for (const s of [`?checkout=${ID}`, `?checkout=${ID}&cancelled=0`, "?cancelled=yes"]) assert.equal(wasCancelled(s), false, s);
+});
+
+test("polling continues after a cancel (the payment may still complete), and stops as before", () => {
+  assert.equal(nextPoll("open", 0), 3000);
+  assert.equal(nextPoll("open", 60_000), "stop");
+});

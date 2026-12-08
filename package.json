@@ -1,6 +1,6 @@
 {
   "name": "@data-age/payments",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Take payments on React and Next.js sites through the Data Age payments platform and its hosted checkout.",
   "license": "MIT",
   "type": "module",

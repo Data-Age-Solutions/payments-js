@@ -4,7 +4,7 @@
  * 3 seconds for up to 60 seconds while the order is still open. It never marks anything paid itself.
  */
 import { useEffect, useState } from "react";
-import { checkoutIdFromLocation, nextPoll } from "./logic.js";
+import { checkoutIdFromLocation, nextPoll, wasCancelled } from "./logic.js";
 export function usePaymentResult({ endpoint }) {
     const [status, setStatus] = useState("loading");
     const [orderReference, setOrderReference] = useState(null);
@@ -14,6 +14,7 @@ export function usePaymentResult({ endpoint }) {
             setStatus("error");
             return;
         }
+        const left = wasCancelled(window.location.search);
         let cancelled = false;
         let timer;
         const started = Date.now();
@@ -27,10 +28,11 @@ export function usePaymentResult({ endpoint }) {
                     return;
                 setOrderReference(data.orderReference ?? null);
                 const next = nextPoll(data.status, Date.now() - started);
+                const shown = data.status === "open" && left ? "cancelled" : data.status;
                 if (next === "stop")
-                    setStatus(data.status === "open" ? "timeout" : data.status);
+                    setStatus(data.status === "open" ? (left ? "cancelled" : "timeout") : data.status);
                 else {
-                    setStatus(data.status);
+                    setStatus(shown);
                     timer = setTimeout(ask, next);
                 }
             }

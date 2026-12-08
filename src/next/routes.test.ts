@@ -83,7 +83,7 @@ test("checkout route: a price that throws answers 400 with its message; an API e
   });
   const r2 = await api.POST(post({ orderId: "1" }));
   assert.equal(r2.status, 502);
-  assert.deepEqual(await r2.json(), { error: "return_url_not_allowed" });
+  assert.deepEqual(await r2.json(), { error: "The payment could not be started. Please try again.", code: "return_url_not_allowed" });
 });
 
 test("checkout route: a body that is not JSON answers 400", async () => {
@@ -179,4 +179,29 @@ test("checkout route: onCreated receives the new checkout and the body, before t
   });
   assert.equal((await POST(post({ orderId: "1001" }))).status, 200);
   assert.deepEqual(stored, [[ID, "1001"]]);
+});
+
+// --- Final review fixes -------------------------------------------------------------------------------
+
+test("checkout route: a replayed checkout that is expired or paid is not sent to the customer", async () => {
+  for (const [status, error] of [["expired", "checkout_expired"], ["paid", "already_paid"]] as const) {
+    const { POST } = createCheckoutRoute({ client: fakeClient({ ...CHECKOUT, status } as Checkout).client, price, returnUrl: () => "https://shop.example/r" });
+    const res = await POST(post({ orderId: "1" }));
+    assert.equal(res.status, 409, status);
+    const body = await res.json();
+    assert.equal(body.code, error);
+    assert.equal(typeof body.error, "string");
+    assert.doesNotMatch(body.error, /_/); // a sentence for people, not a code
+  }
+});
+
+test("checkout route: an API error gives the customer a sentence and keeps the code separate", async () => {
+  const { POST } = createCheckoutRoute({
+    client: fakeClient(new PaymentsApiError(409, "idempotency_conflict", "different body")).client,
+    price,
+    returnUrl: () => "https://shop.example/r",
+  });
+  const body = await (await POST(post({ orderId: "1" }))).json();
+  assert.equal(body.code, "idempotency_conflict");
+  assert.equal(body.error, "The payment could not be started. Please try again.");
 });

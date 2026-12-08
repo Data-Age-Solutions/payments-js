@@ -4,9 +4,13 @@
  * 3 seconds for up to 60 seconds while the order is still open. It never marks anything paid itself.
  */
 import { useEffect, useState } from "react";
-import { checkoutIdFromLocation, nextPoll, type ResultStatus } from "./logic.ts";
+import { checkoutIdFromLocation, nextPoll, wasCancelled, type ResultStatus } from "./logic.ts";
 
-export type PaymentResultState = "loading" | ResultStatus | "error" | "timeout";
+/**
+ * "cancelled": the customer left the payment page without paying. It still polls, because a payment approved on a
+ * phone can complete later: the state turns to "paid" if it does.
+ */
+export type PaymentResultState = "loading" | ResultStatus | "cancelled" | "error" | "timeout";
 
 export function usePaymentResult({ endpoint }: { endpoint: string }): { status: PaymentResultState; orderReference: string | null } {
   const [status, setStatus] = useState<PaymentResultState>("loading");
@@ -18,6 +22,7 @@ export function usePaymentResult({ endpoint }: { endpoint: string }): { status: 
       setStatus("error");
       return;
     }
+    const left = wasCancelled(window.location.search);
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const started = Date.now();
@@ -29,9 +34,10 @@ export function usePaymentResult({ endpoint }: { endpoint: string }): { status: 
         if (cancelled) return;
         setOrderReference(data.orderReference ?? null);
         const next = nextPoll(data.status, Date.now() - started);
-        if (next === "stop") setStatus(data.status === "open" ? "timeout" : data.status);
+        const shown: PaymentResultState = data.status === "open" && left ? "cancelled" : data.status;
+        if (next === "stop") setStatus(data.status === "open" ? (left ? "cancelled" : "timeout") : data.status);
         else {
-          setStatus(data.status);
+          setStatus(shown);
           timer = setTimeout(ask, next);
         }
       } catch {

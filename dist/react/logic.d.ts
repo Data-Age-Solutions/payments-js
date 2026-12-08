@@ -15,6 +15,8 @@ export declare function startCheckout(options: StartCheckoutOptions): Promise<st
 export declare function createCheckoutStarter(start: () => Promise<string>): () => Promise<string | null>;
 /** The checkout id from the return page's query (?checkout=co_…), or null if absent or malformed. */
 export declare function checkoutIdFromLocation(search: string): string | null;
+/** True when the customer came back through the hosted page's "Leave and return" link (&cancelled=1). Display only. */
+export declare function wasCancelled(search: string): boolean;
 export type ResultStatus = "paid" | "open" | "expired";
 export declare const POLL_EVERY_MS = 3000;
 export declare const POLL_FOR_MS = 60000;

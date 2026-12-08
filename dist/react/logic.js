@@ -60,6 +60,10 @@ export function checkoutIdFromLocation(search) {
     const id = new URLSearchParams(search).get("checkout");
     return id && CHECKOUT_ID_PATTERN.test(id) ? id : null;
 }
+/** True when the customer came back through the hosted page's "Leave and return" link (&cancelled=1). Display only. */
+export function wasCancelled(search) {
+    return new URLSearchParams(search).get("cancelled") === "1";
+}
 export const POLL_EVERY_MS = 3000;
 export const POLL_FOR_MS = 60_000;
 /** Wait this long before asking again, or stop. Only an open order is asked about again, for up to 60 seconds. */

@@ -67,6 +67,11 @@ export function checkoutIdFromLocation(search: string): string | null {
   return id && CHECKOUT_ID_PATTERN.test(id) ? id : null;
 }
 
+/** True when the customer came back through the hosted page's "Leave and return" link (&cancelled=1). Display only. */
+export function wasCancelled(search: string): boolean {
+  return new URLSearchParams(search).get("cancelled") === "1";
+}
+
 export type ResultStatus = "paid" | "open" | "expired";
 
 export const POLL_EVERY_MS = 3000;
