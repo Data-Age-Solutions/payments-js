@@ -2,6 +2,16 @@ import { PaymentsApiError, WebhookSignatureError } from "../server/errors.js";
 import { verifyWebhook } from "../server/webhook.js";
 import { CHECKOUT_ID_PATTERN } from "../shared/types.js";
 const json = (body, status = 200) => Response.json(body, { status });
+/**
+ * Throw this from `price` to refuse a checkout with a message the customer may see (for example "That order does not
+ * exist."). Any other error is treated as a server fault: logged on your server, never shown to the browser.
+ */
+export class CheckoutRefusal extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "CheckoutRefusal";
+    }
+}
 /** POST: { ...your body } → { checkoutUrl, checkoutId }. Store checkoutId on your order. */
 export function createCheckoutRoute(options) {
     return {
@@ -20,7 +30,11 @@ export function createCheckoutRoute(options) {
                 priced = await options.price(body, request);
             }
             catch (err) {
-                return json({ error: err instanceof Error ? err.message : "This order cannot be paid." }, 400);
+                // Only a deliberate refusal is shown; anything else may carry internal details (database errors and so on).
+                if (err instanceof CheckoutRefusal)
+                    return json({ error: err.message }, 400);
+                console.error("@data-age/payments: price() failed", err instanceof Error ? err.name : typeof err);
+                return json({ error: "The payment could not be started. Please try again." }, 500);
             }
             try {
                 const checkout = await options.client.createCheckout({ ...priced, returnUrl: options.returnUrl(body, request) });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { createCheckoutRoute, createStatusRoute, createWebhookRoute } from "./routes.ts";
+import { CheckoutRefusal, createCheckoutRoute, createStatusRoute, createWebhookRoute } from "./routes.ts";
 import { PaymentsApiError } from "../server/errors.ts";
 import type { PaymentsClient } from "../server/client.ts";
 import type { Checkout, WebhookEvent } from "../shared/types.ts";
@@ -68,7 +68,7 @@ test("checkout route: a price that throws answers 400 with its message; an API e
   const bad = createCheckoutRoute({
     client: fakeClient().client,
     price: async () => {
-      throw new Error("That order does not exist.");
+      throw new CheckoutRefusal("That order does not exist.");
     },
     returnUrl: () => "https://shop.example/r",
   });
@@ -147,4 +147,24 @@ test("status route: a missing or malformed id answers 400 without a lookup; an u
   }
   assert.equal(looked, 0);
   assert.equal((await GET(new Request(`https://shop.example/s?checkout=${ID}`))).status, 404);
+});
+
+test("checkout route: any other error from price answers a generic 500 and never shows its message", async () => {
+  const quiet = console.error;
+  console.error = () => undefined;
+  try {
+    const { POST } = createCheckoutRoute({
+      client: fakeClient().client,
+      price: async () => {
+        throw new Error("connect ECONNREFUSED db.internal:5432 password=hunter2");
+      },
+      returnUrl: () => "https://shop.example/r",
+    });
+    const res = await POST(post({ orderId: "1" }));
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.doesNotMatch(text, /ECONNREFUSED|hunter2|db.internal/);
+  } finally {
+    console.error = quiet;
+  }
 });

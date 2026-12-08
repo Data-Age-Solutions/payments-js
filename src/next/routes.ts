@@ -9,12 +9,23 @@ import { CHECKOUT_ID_PATTERN, type WebhookEvent } from "../shared/types.ts";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
+/**
+ * Throw this from `price` to refuse a checkout with a message the customer may see (for example "That order does not
+ * exist."). Any other error is treated as a server fault: logged on your server, never shown to the browser.
+ */
+export class CheckoutRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CheckoutRefusal";
+  }
+}
+
 /** What `price` returns: everything to create the checkout except the return URL. The amount comes from YOUR data. */
 export type PricedCheckout = Omit<CreateCheckoutInput, "returnUrl">;
 
 export interface CheckoutRouteOptions<Body = Record<string, unknown>> {
   client: PaymentsClient;
-  /** Work out the order from your own data. Never take an amount from the request. Throw to refuse (answers 400). */
+  /** Work out the order from your own data. Never take an amount from the request. Throw CheckoutRefusal to refuse with a message (400). */
   price: (body: Body, request: Request) => Promise<PricedCheckout>;
   /** Where the customer comes back to (its origin must be registered for your app). */
   returnUrl: (body: Body, request: Request) => string;
@@ -37,7 +48,10 @@ export function createCheckoutRoute<Body = Record<string, unknown>>(options: Che
       try {
         priced = await options.price(body, request);
       } catch (err) {
-        return json({ error: err instanceof Error ? err.message : "This order cannot be paid." }, 400);
+        // Only a deliberate refusal is shown; anything else may carry internal details (database errors and so on).
+        if (err instanceof CheckoutRefusal) return json({ error: err.message }, 400);
+        console.error("@data-age/payments: price() failed", err instanceof Error ? err.name : typeof err);
+        return json({ error: "The payment could not be started. Please try again." }, 500);
       }
       try {
         const checkout = await options.client.createCheckout({ ...priced, returnUrl: options.returnUrl(body, request) });

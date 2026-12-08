@@ -4,11 +4,18 @@
  */
 import type { CreateCheckoutInput, PaymentsClient } from "../server/client.ts";
 import { type WebhookEvent } from "../shared/types.ts";
+/**
+ * Throw this from `price` to refuse a checkout with a message the customer may see (for example "That order does not
+ * exist."). Any other error is treated as a server fault: logged on your server, never shown to the browser.
+ */
+export declare class CheckoutRefusal extends Error {
+    constructor(message: string);
+}
 /** What `price` returns: everything to create the checkout except the return URL. The amount comes from YOUR data. */
 export type PricedCheckout = Omit<CreateCheckoutInput, "returnUrl">;
 export interface CheckoutRouteOptions<Body = Record<string, unknown>> {
     client: PaymentsClient;
-    /** Work out the order from your own data. Never take an amount from the request. Throw to refuse (answers 400). */
+    /** Work out the order from your own data. Never take an amount from the request. Throw CheckoutRefusal to refuse with a message (400). */
     price: (body: Body, request: Request) => Promise<PricedCheckout>;
     /** Where the customer comes back to (its origin must be registered for your app). */
     returnUrl: (body: Body, request: Request) => string;
