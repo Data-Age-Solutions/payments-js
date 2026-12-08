@@ -1,0 +1,77 @@
+import { PaymentsApiError, WebhookSignatureError } from "../server/errors.js";
+import { verifyWebhook } from "../server/webhook.js";
+import { CHECKOUT_ID_PATTERN } from "../shared/types.js";
+const json = (body, status = 200) => Response.json(body, { status });
+/** POST: { ...your body } → { checkoutUrl, checkoutId }. Store checkoutId on your order. */
+export function createCheckoutRoute(options) {
+    return {
+        async POST(request) {
+            if (options.authorize && !(await options.authorize(request)))
+                return json({ error: "forbidden" }, 403);
+            let body;
+            try {
+                body = (await request.json());
+            }
+            catch {
+                return json({ error: "The request body must be JSON." }, 400);
+            }
+            let priced;
+            try {
+                priced = await options.price(body, request);
+            }
+            catch (err) {
+                return json({ error: err instanceof Error ? err.message : "This order cannot be paid." }, 400);
+            }
+            try {
+                const checkout = await options.client.createCheckout({ ...priced, returnUrl: options.returnUrl(body, request) });
+                return json({ checkoutUrl: checkout.checkoutUrl, checkoutId: checkout.id });
+            }
+            catch (err) {
+                if (err instanceof PaymentsApiError)
+                    return json({ error: err.code }, 502);
+                return json({ error: "payments_unavailable" }, 502);
+            }
+        },
+    };
+}
+/** POST: verifies the raw body, then calls onEvent. 401 on a bad signature, 500 if onEvent throws, else 200. */
+export function createWebhookRoute(options) {
+    return {
+        async POST(request) {
+            const raw = await request.text();
+            let event;
+            try {
+                event = verifyWebhook(raw, request.headers.get("x-payments-signature"), options.secret);
+            }
+            catch (err) {
+                if (err instanceof WebhookSignatureError)
+                    return json({ error: "invalid signature" }, 401);
+                throw err;
+            }
+            try {
+                await options.onEvent(event);
+            }
+            catch {
+                return json({ error: "retry" }, 500);
+            }
+            return json({ ok: true });
+        },
+    };
+}
+/**
+ * GET ?checkout=co_… → { status, orderReference } from YOUR record. The return page asks this; it never calls the
+ * payments API, so visitors cannot use up your API limits, and the page never says paid before your order is.
+ */
+export function createStatusRoute(options) {
+    return {
+        async GET(request) {
+            const id = new URL(request.url).searchParams.get("checkout") ?? "";
+            if (!CHECKOUT_ID_PATTERN.test(id))
+                return json({ error: "bad checkout id" }, 400);
+            const found = await options.lookup(id);
+            if (!found)
+                return json({ error: "not found" }, 404);
+            return json({ status: found.status, orderReference: found.orderReference });
+        },
+    };
+}
