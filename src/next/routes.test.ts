@@ -168,3 +168,15 @@ test("checkout route: any other error from price answers a generic 500 and never
     console.error = quiet;
   }
 });
+
+test("checkout route: onCreated receives the new checkout and the body, before the answer, to store the checkout id", async () => {
+  const stored: Array<[string, unknown]> = [];
+  const { POST } = createCheckoutRoute<{ orderId: string }>({
+    client: fakeClient().client,
+    price,
+    returnUrl: () => "https://shop.example/r",
+    onCreated: async (checkout, body) => void stored.push([checkout.id, body.orderId]),
+  });
+  assert.equal((await POST(post({ orderId: "1001" }))).status, 200);
+  assert.deepEqual(stored, [[ID, "1001"]]);
+});

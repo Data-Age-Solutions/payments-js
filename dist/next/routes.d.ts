@@ -3,7 +3,7 @@
  * those works too). Run them on the Node.js runtime: they use your API key and webhook secret.
  */
 import type { CreateCheckoutInput, PaymentsClient } from "../server/client.ts";
-import { type WebhookEvent } from "../shared/types.ts";
+import { type Checkout, type WebhookEvent } from "../shared/types.ts";
 /**
  * Throw this from `price` to refuse a checkout with a message the customer may see (for example "That order does not
  * exist."). Any other error is treated as a server fault: logged on your server, never shown to the browser.
@@ -21,8 +21,13 @@ export interface CheckoutRouteOptions<Body = Record<string, unknown>> {
     returnUrl: (body: Body, request: Request) => string;
     /** Optional: who may start a checkout (sign-in, your own rate limit). The route is public; falsy answers 403. */
     authorize?: (request: Request) => boolean | Promise<boolean>;
+    /**
+     * Optional: store the checkout id on your order (the status route and reconciliation look orders up by it). Runs
+     * before the answer. A retry with the same idempotency key returns the same checkout, so make this idempotent.
+     */
+    onCreated?: (checkout: Checkout, body: Body) => Promise<void>;
 }
-/** POST: { ...your body } → { checkoutUrl, checkoutId }. Store checkoutId on your order. */
+/** POST: { ...your body } → { checkoutUrl, checkoutId }. */
 export declare function createCheckoutRoute<Body = Record<string, unknown>>(options: CheckoutRouteOptions<Body>): {
     POST(request: Request): Promise<Response>;
 };

@@ -12,7 +12,7 @@ export class CheckoutRefusal extends Error {
         this.name = "CheckoutRefusal";
     }
 }
-/** POST: { ...your body } → { checkoutUrl, checkoutId }. Store checkoutId on your order. */
+/** POST: { ...your body } → { checkoutUrl, checkoutId }. */
 export function createCheckoutRoute(options) {
     return {
         async POST(request) {
@@ -36,15 +36,25 @@ export function createCheckoutRoute(options) {
                 console.error("@data-age/payments: price() failed", err instanceof Error ? err.name : typeof err);
                 return json({ error: "The payment could not be started. Please try again." }, 500);
             }
+            let checkout;
             try {
-                const checkout = await options.client.createCheckout({ ...priced, returnUrl: options.returnUrl(body, request) });
-                return json({ checkoutUrl: checkout.checkoutUrl, checkoutId: checkout.id });
+                checkout = await options.client.createCheckout({ ...priced, returnUrl: options.returnUrl(body, request) });
             }
             catch (err) {
                 if (err instanceof PaymentsApiError)
                     return json({ error: err.code }, 502);
                 return json({ error: "payments_unavailable" }, 502);
             }
+            if (options.onCreated) {
+                try {
+                    await options.onCreated(checkout, body);
+                }
+                catch (err) {
+                    console.error("@data-age/payments: onCreated() failed", err instanceof Error ? err.name : typeof err);
+                    return json({ error: "The payment could not be started. Please try again." }, 500);
+                }
+            }
+            return json({ checkoutUrl: checkout.checkoutUrl, checkoutId: checkout.id });
         },
     };
 }

@@ -5,7 +5,7 @@
 import type { CreateCheckoutInput, PaymentsClient } from "../server/client.ts";
 import { PaymentsApiError, WebhookSignatureError } from "../server/errors.ts";
 import { verifyWebhook } from "../server/webhook.ts";
-import { CHECKOUT_ID_PATTERN, type WebhookEvent } from "../shared/types.ts";
+import { CHECKOUT_ID_PATTERN, type Checkout, type WebhookEvent } from "../shared/types.ts";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -31,9 +31,14 @@ export interface CheckoutRouteOptions<Body = Record<string, unknown>> {
   returnUrl: (body: Body, request: Request) => string;
   /** Optional: who may start a checkout (sign-in, your own rate limit). The route is public; falsy answers 403. */
   authorize?: (request: Request) => boolean | Promise<boolean>;
+  /**
+   * Optional: store the checkout id on your order (the status route and reconciliation look orders up by it). Runs
+   * before the answer. A retry with the same idempotency key returns the same checkout, so make this idempotent.
+   */
+  onCreated?: (checkout: Checkout, body: Body) => Promise<void>;
 }
 
-/** POST: { ...your body } → { checkoutUrl, checkoutId }. Store checkoutId on your order. */
+/** POST: { ...your body } → { checkoutUrl, checkoutId }. */
 export function createCheckoutRoute<Body = Record<string, unknown>>(options: CheckoutRouteOptions<Body>) {
   return {
     async POST(request: Request): Promise<Response> {
@@ -53,13 +58,22 @@ export function createCheckoutRoute<Body = Record<string, unknown>>(options: Che
         console.error("@data-age/payments: price() failed", err instanceof Error ? err.name : typeof err);
         return json({ error: "The payment could not be started. Please try again." }, 500);
       }
+      let checkout: Checkout;
       try {
-        const checkout = await options.client.createCheckout({ ...priced, returnUrl: options.returnUrl(body, request) });
-        return json({ checkoutUrl: checkout.checkoutUrl, checkoutId: checkout.id });
+        checkout = await options.client.createCheckout({ ...priced, returnUrl: options.returnUrl(body, request) });
       } catch (err) {
         if (err instanceof PaymentsApiError) return json({ error: err.code }, 502);
         return json({ error: "payments_unavailable" }, 502);
       }
+      if (options.onCreated) {
+        try {
+          await options.onCreated(checkout, body);
+        } catch (err) {
+          console.error("@data-age/payments: onCreated() failed", err instanceof Error ? err.name : typeof err);
+          return json({ error: "The payment could not be started. Please try again." }, 500);
+        }
+      }
+      return json({ checkoutUrl: checkout.checkoutUrl, checkoutId: checkout.id });
     },
   };
 }
