@@ -19,7 +19,10 @@ export interface CreateCheckoutInput {
     returnUrl: string;
     /** One per order, for example "create-<order id>". Retrying with the same key returns the same checkout. */
     idempotencyKey: string;
+    /** Prefilled on the checkout page (the customer can change it) and kept with the payment. */
     customerEmail?: string;
+    /** The customer's name, 1 to 100 characters, no line breaks. Shown on the checkout page ("Paying as ...") and kept with the payment for the organisation's statements. */
+    customerName?: string;
     metadata?: Record<string, unknown>;
     expiresInMinutes?: number;
 }

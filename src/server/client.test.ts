@@ -51,6 +51,15 @@ test("createCheckout posts to /api/v1/checkouts with the key, the idempotency ke
   });
 });
 
+test("createCheckout sends the customer's name and email when given", async () => {
+  const f = fakeFetch(201, CHECKOUT);
+  const client = createPaymentsClient({ baseUrl: "https://pay.example.test", apiKey: "test-key", fetch: f.fn });
+  await client.createCheckout({ ...input, customerName: "Jane Moyo", customerEmail: "jane@example.com" });
+  const body = JSON.parse(String(f.calls[0].init.body));
+  assert.equal(body.customerName, "Jane Moyo");
+  assert.equal(body.customerEmail, "jane@example.com");
+});
+
 test("an amount that is not a two-decimal string is refused before anything is sent", async () => {
   const f = fakeFetch(201, CHECKOUT);
   const client = createPaymentsClient({ baseUrl: "https://pay.example.test", apiKey: "k", fetch: f.fn });
